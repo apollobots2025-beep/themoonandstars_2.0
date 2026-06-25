@@ -3,6 +3,7 @@
 #include <QVariantList>
 #include <QVector3D>
 #include "CatalogLoader.h"
+#include "SpatialIndex.h"
 
 class TravelController;
 
@@ -12,6 +13,8 @@ class AppModel : public QObject
     Q_PROPERTY(bool globeMode READ globeMode NOTIFY globeModeChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusTextChanged)
     Q_PROPERTY(int objectCount READ objectCount NOTIFY objectCountChanged)
+    Q_PROPERTY(int totalObjectCount READ totalObjectCount NOTIFY objectCountChanged)
+    Q_PROPERTY(int maxRenderedObjects READ maxRenderedObjects WRITE setMaxRenderedObjects NOTIFY maxRenderedObjectsChanged)
     Q_PROPERTY(QVariantList objects READ objects NOTIFY objectsChanged)
     Q_PROPERTY(QVariantList searchResults READ searchResults NOTIFY searchResultsChanged)
     Q_PROPERTY(QString searchText READ searchText WRITE setSearchText NOTIFY searchTextChanged)
@@ -43,6 +46,8 @@ public:
     bool globeMode() const { return m_globeMode; }
     QString statusText() const { return m_statusText; }
     int objectCount() const { return m_displayObjects.size(); }
+    int totalObjectCount() const { return m_totalCandidates; }
+    int maxRenderedObjects() const { return m_maxRenderedObjects; }
     QVariantList objects() const { return m_displayObjects; }
     QVariantList searchResults() const { return m_searchResults; }
     QString searchText() const { return m_searchText; }
@@ -69,6 +74,7 @@ public:
     void setCategoryFilter(const QString &filter);
     void setOnlyMeasured(bool value);
     void setCosmicTime(double value);
+    void setMaxRenderedObjects(int value);
     void setForwardHeld(bool value);
     void setBackHeld(bool value);
     void setLeftHeld(bool value);
@@ -81,6 +87,7 @@ public:
     Q_INVOKABLE void exitTravelMode();
     Q_INVOKABLE void selectObject(int index);
     Q_INVOKABLE void focusOnSearchResult(int index);
+    Q_INVOKABLE void setViewerPosition(const QVector3D &position);
 
 signals:
     void globeModeChanged();
@@ -92,6 +99,7 @@ signals:
     void categoryFilterChanged();
     void onlyMeasuredChanged();
     void cosmicTimeChanged();
+    void maxRenderedObjectsChanged();
     void selectionChanged();
     void movementChanged();
 
@@ -137,6 +145,10 @@ private:
     bool m_downHeld = false;
 
     QVector<UniverseRecord> m_records;
+    Octree m_index;
+    int m_totalCandidates = 0;
+    int m_maxRenderedObjects = 50000;
+    QVector3D m_viewerPosition;
     QVector<int> m_filteredIndices;
     QVariantList m_displayObjects;
     QVariantList m_searchResults;

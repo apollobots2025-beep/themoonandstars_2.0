@@ -289,6 +289,12 @@ void AppModel::rebuildDisplayList()
     m_filteredIndices.clear();
     m_displayObjects.clear();
 
+    // Pass 1: build the filtered candidate set and a spatial index over each
+    // object's world position so large catalogs can be culled instead of all
+    // being pushed to the renderer.
+    QVector<QVariantMap> candidateMaps;
+    QVector<int> candidateSource;
+    QVector<SpatialItem> items;
     for (int i = 0; i < m_records.size(); ++i) {
         const auto &record = m_records.at(i);
         if (m_categoryFilter != "All" && !record.category.contains(m_categoryFilter, Qt::CaseInsensitive))
@@ -296,13 +302,59 @@ void AppModel::rebuildDisplayList()
         const QVariantMap map = recordToVariant(record, m_cosmicTime, m_onlyMeasured);
         if (map.isEmpty())
             continue;
-        m_filteredIndices.push_back(i);
-        m_displayObjects.push_back(map);
+        const int candidateIndex = candidateMaps.size();
+        candidateMaps.push_back(map);
+        candidateSource.push_back(i);
+        items.push_back({QVector3D(map.value("x").toFloat(), map.value("y").toFloat(), map.value("z").toFloat()), candidateIndex});
     }
+
+    m_index.build(items);
+    m_totalCandidates = candidateMaps.size();
+
+    // Pass 2: level-of-detail / distance culling. When the candidate set
+    // exceeds the render budget, keep only the objects nearest the viewer.
+    QVector<int> keep;
+    const bool culled = m_maxRenderedObjects > 0 && candidateMaps.size() > m_maxRenderedObjects;
+    if (culled) {
+        keep = m_index.kNearest(m_viewerPosition, m_maxRenderedObjects);
+    } else {
+        keep.reserve(candidateMaps.size());
+        for (int i = 0; i < candidateMaps.size(); ++i)
+            keep.push_back(i);
+    }
+
+    m_filteredIndices.reserve(keep.size());
+    m_displayObjects.reserve(keep.size());
+    for (int candidateIndex : keep) {
+        m_filteredIndices.push_back(candidateSource.at(candidateIndex));
+        m_displayObjects.push_back(candidateMaps.at(candidateIndex));
+    }
+
+    if (culled)
+        setStatusText(QString("Rendering nearest %1 of %2 objects (LOD)").arg(m_displayObjects.size()).arg(m_totalCandidates));
 
     rebuildSearchResults();
     emit objectsChanged();
     emit objectCountChanged();
+}
+
+void AppModel::setMaxRenderedObjects(int value)
+{
+    const int clamped = qMax(1, value);
+    if (m_maxRenderedObjects != clamped) {
+        m_maxRenderedObjects = clamped;
+        rebuildDisplayList();
+        emit maxRenderedObjectsChanged();
+    }
+}
+
+void AppModel::setViewerPosition(const QVector3D &position)
+{
+    m_viewerPosition = position;
+    // Only the distance-culled (over-budget) case depends on the viewer
+    // position, so avoid rebuilding when everything is already rendered.
+    if (m_maxRenderedObjects > 0 && m_totalCandidates > m_maxRenderedObjects)
+        rebuildDisplayList();
 }
 
 void AppModel::rebuildSearchResults()
